@@ -1,32 +1,7 @@
 # TP 25 — Conteneurisation des Microservices avec Docker et Consul
 
-Ce TP met en place une architecture microservices complète — **Gateway**, **Service Client**,
-**Service Voiture**, **MySQL**, **Consul** et **phpMyAdmin** — entièrement orchestrée par
-**Docker Compose**, chaque service étant emballé dans sa propre image.
 
-L'objectif : démarrer toute la plateforme avec une seule commande, laisser **Consul** assurer
-la découverte de services, et vérifier que les microservices se trouvent par leur **nom
-logique** (DNS Docker) et non par une adresse IP codée en dur.
-
----
-
-## 1. Architecture de la plateforme
-
-| Conteneur | Rôle | Port hôte |
-|---|---|---|
-| `mysql-container1` | Base de données relationnelle | 3306 |
-| `consul-container` | Annuaire de découverte de services | 8500 |
-| `gateway-service` | Passerelle d'entrée, routage `lb://` | 8888 |
-| `client-service` | Microservice clients (port 8088) | 8088 |
-| `voiture-service` | Microservice voitures (port 8089) | 8089 |
-| `phpmyadmin` | Interface d'administration MySQL | 8081 |
-
-Les six conteneurs partagent le réseau bridge **`microservices-network`**. Sur ce réseau,
-`mysql` et `consul` sont des noms résolvables : c'est la clé qui remplace tous les `localhost`.
-
----
-
-## 2. Dockerfile multi-stage
+## . Dockerfile multi-stage
 
 Chaque module possède son propre `Dockerfile`, construit en deux étapes pour ne pas embarquer
 Maven ni les sources dans l'image finale.
@@ -256,63 +231,3 @@ fournit la correspondance vers les adresses réelles, à chaque requête.
 
 ---
 
-## 9. Synthèse
-
-| Notion | Ce que le TP démontre |
-|---|---|
-| **Isolation** | Chaque microservice tourne dans son conteneur, avec ses propres dépendances |
-| **Reproductibilité** | Le `Dockerfile` multi-stage produit toujours la même image |
-| **Orchestration** | `docker compose up -d --build` démarre les 6 conteneurs dans le bon ordre |
-| **DNS Docker** | `jdbc:mysql://mysql:3306/...` remplace `localhost` — indispensable entre conteneurs |
-| **Découverte** | Consul enregistre et vérifie automatiquement les 3 services (`passing`) |
-| **Routage** | La gateway route par nom logique (`lb://`), sans adresse fixe |
-| **Persistence** | Les bases `Micro_ClientDB` et `Micro_VoitureDB` sont créées automatiquement |
-
-Le résultat concret : plus aucune adresse IP n'est nécessaire, ni dans les configurations
-ni dans le code. Que le conteneur voiture change d'adresse au prochain redémarrage, la
-plateforme continue de fonctionner — Consul met simplement à jour la correspondance.
-
----
-
-## 10. Reproductibilité
-
-```bash
-# 1. Construire et démarrer l'ensemble
-docker compose up -d --build
-
-# 2. Vérifier l'état
-docker compose ps
-
-# 3. Attendre l'enregistrement dans Consul puis vérifier
-curl http://localhost:8500/v1/catalog/services
-
-# 4. Tester les points d'accès
-curl http://localhost:8089/api/voitures/info
-curl http://localhost:8088/api/clients/info
-curl http://localhost:8888/clients/api/clients/info
-
-# 5. Admin MySQL
-# http://localhost:8081  -> serveur "mysql", utilisateur root / root
-
-# 6. Arrêter
-docker compose down
-```
-
-### Remarque sur le premier démarrage
-
-`depends_on` ordonne le démarrage mais ne garantit pas que MySQL soit prêt à accepter les
-connexions. Au tout premier lancement, il est possible que les services Java démarrent
-quelques secondes avant que MySQL n'ouvre le port 3306, ce qui produit une
-`CommunicationsException` / `Connection refused` dans leurs logs. Dans ce cas :
-
-```bash
-docker compose restart voiture-service client-service
-```
-
-Le redémarrage (prévu à l'étape 8 du TP) suffit : MySQL est alors prêt et Consul enregistre
-immédiatement les deux services.
-
----
-
-*TP réalisé avec Spring Boot 3.2.4, Spring Cloud 2023.0.0, Java 17, Docker 28.5.1 et
-Docker Compose v2.40. Captures d'écran issues de l'exécution réelle de la plateforme.*
